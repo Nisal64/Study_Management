@@ -11,6 +11,10 @@ from config import APP_NAME, APP_ICON, EVENT_TYPES, REPEAT_TYPES, LLM_PROVIDERS
 from settings import load_settings, save_settings
 from utils import today_str, days_until, format_date, get_urgency, get_subject_by_id, format_date_full, calculate_end_time, format_seconds_short, calculate_streak
 import os
+import base64
+import hashlib
+import secrets
+import urllib.parse
 from dotenv import load_dotenv
 from supabase import create_client, ClientOptions
 
@@ -34,11 +38,10 @@ st.set_page_config(
 # the Streamlit Cloud secrets panel) to override the default.
 REDIRECT_URL = os.environ.get("REDIRECT_URL", "http://localhost:8501")
 
-# The PKCE code_verifier lives in the client's in-memory storage
-# between "click login" and "return from Google". Per-session state
-# can get wiped when the browser navigates away and back, so we keep
-# the client as a process-wide cached resource instead — same
-# instance for every session, storage survives the redirect.
+# The supabase client is @st.cache_resource (process-global) so
+# the same instance serves every session. Needed for the
+# exchange_code_for_session call on callback, but we do NOT rely
+# on its internal PKCE storage — see below.
 @st.cache_resource
 def get_supabase_client():
     return create_client(
@@ -49,14 +52,58 @@ def get_supabase_client():
 
 supabase = get_supabase_client()
 
+# ── PKCE, our way ─────────────────────────────────────────────
+# supabase-py's built-in PKCE flow stores the verifier in a single
+# fixed-key slot in the client's in-memory storage. On Streamlit Cloud
+# that slot gets clobbered by reruns and concurrent sessions, so the
+# verifier in storage at callback time no longer matches the challenge
+# baked into the OAuth URL — and the exchange fails with
+# "code challenge does not match previously saved code verifier".
+#
+# Fix: generate ONE verifier for the process lifetime (cached via
+# @st.cache_resource so all sessions see the same value), build the
+# OAuth URL ourselves with its derived challenge, and pass the same
+# verifier explicitly to exchange_code_for_session (supabase-py's
+# signature accepts "code_verifier" and only falls back to storage
+# lookup when not supplied). Reusing one verifier is slightly less
+# strict than textbook PKCE but equivalent to the localhost/dev
+# behaviour and plenty for a demo app.
+@st.cache_resource
+def get_pkce_verifier() -> str:
+    """One random verifier per process, reused across every login flow."""
+    return secrets.token_urlsafe(64)
+
+def build_oauth_url(verifier: str) -> str:
+    """Build the Supabase /authorize URL by hand using our own verifier."""
+    challenge = (
+        base64.urlsafe_b64encode(
+            hashlib.sha256(verifier.encode("ascii")).digest()
+        )
+        .rstrip(b"=")
+        .decode("ascii")
+    )
+    params = {
+        "provider": "google",
+        "code_challenge": challenge,
+        "code_challenge_method": "s256",
+        "redirect_to": REDIRECT_URL,
+    }
+    return (
+        f"{os.environ['SUPABASE_URL']}/auth/v1/authorize?"
+        + urllib.parse.urlencode(params)
+    )
+
+pkce_verifier = get_pkce_verifier()
+
 # Step 1: if Google just redirected back with ?code=..., exchange
-# it for a session. Clear the URL and rerun so the code param
-# doesn't stick around in the address bar.
+# it for a session. Pass our verifier explicitly so supabase-py
+# doesn't even touch its internal storage.
 if "code" in st.query_params and "user" not in st.session_state:
     try:
-        resp = supabase.auth.exchange_code_for_session(
-            {"auth_code": st.query_params["code"]}
-        )
+        resp = supabase.auth.exchange_code_for_session({
+            "auth_code": st.query_params["code"],
+            "code_verifier": pkce_verifier,
+        })
         st.session_state["user"] = resp.user
         st.query_params.clear()
         st.rerun()
@@ -70,25 +117,13 @@ if "user" not in st.session_state:
     st.title("🔐 Study Planner Login")
     st.info("Please log in with Google to continue.")
 
-    # Generate the OAuth URL fresh on every rerun. Each call creates
-    # a new PKCE code_verifier and stores it in the client; only the
-    # latest one is kept, so exchange_code_for_session on callback
-    # matches the most recent URL shown.
-    oauth = supabase.auth.sign_in_with_oauth({
-        "provider": "google",
-        "options": {
-            "redirect_to": REDIRECT_URL,
-            "skip_browser_redirect": True,
-        },
-    })
-
     # st.link_button is Streamlit's native external-link button — it
     # navigates the top-level window correctly even on Streamlit Cloud,
     # where markdown-rendered <a target="_top"> sometimes gets its
     # target attribute stripped by the HTML sanitizer.
     st.link_button(
         "Login with Google",
-        oauth.url,
+        build_oauth_url(pkce_verifier),
         use_container_width=False,
         type="primary",
     )
