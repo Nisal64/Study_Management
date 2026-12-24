@@ -4,8 +4,12 @@
 # One JSON object per line — easy to read and search.
 
 import json
+import logging
 from datetime import datetime
 from config import LOG_FILE
+
+logger = logging.getLogger(__name__)
+logger.setLevel(logging.DEBUG)
 
 
 def log_interaction(
@@ -37,5 +41,8 @@ def log_interaction(
         "execution": execution,
     }
 
+    log_line = json.dumps(entry)
+    logger.debug(log_line)
+
     with open(LOG_FILE, "a", encoding="utf-8") as f:
-        f.write(json.dumps(entry) + "\n")
+        f.write(log_line + "\n")
