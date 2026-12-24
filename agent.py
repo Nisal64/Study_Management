@@ -3,6 +3,7 @@
 # and returns a structured response (intent + slots + response).
 
 import json
+import logging
 import os
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
@@ -10,6 +11,9 @@ from pydantic import BaseModel, Field
 from tools import TOOL_REGISTRY, validate_slots, execute_tool
 from config import LLM_MODEL, LLM_PROVIDER
 from logger import log_interaction
+
+logging.basicConfig(level=logging.DEBUG)
+logger = logging.getLogger(__name__)
 
 
 # LLM RESPONSE SCHEMA
@@ -135,9 +139,9 @@ class StudyAgent:
         self.llm = base_llm.with_structured_output(LLMResponse, method="function_calling")
 
         if self.debug:
-            print("[DEBUG] StudyAgent initialized")
-            print(f"[DEBUG] System prompt:\n{self.system_prompt}")
-            print("-" * 40)
+            logger.debug("StudyAgent initialized")
+            logger.debug(f"System prompt:\n{self.system_prompt}")
+            logger.debug("-" * 40)
 
     def process_message(self, user_message: str) -> LLMResponse:
         """
@@ -158,7 +162,7 @@ class StudyAgent:
         })
 
         if self.debug:
-            print(f"\n[DEBUG] User input: {user_message}")
+            logger.debug(f"User input: {user_message}")
 
         #  build the messages list for the LLM 
         # system prompt first, then fresh DB context, then full conversation history
@@ -168,7 +172,7 @@ class StudyAgent:
         messages.append(SystemMessage(content=f"Current database state:\n{db_context}"))
 
         if self.debug:
-            print(f"[DEBUG] DB context:\n{db_context}")
+            logger.debug(f"DB context:\n{db_context}")
 
         for msg in self.conversation_history:
             if msg["role"] == "user":
@@ -177,16 +181,13 @@ class StudyAgent:
                 messages.append(AIMessage(content=msg["content"]))
 
         if self.debug:
-            print(f"[DEBUG] Sending {len(messages)} messages to LLM")
+            logger.debug(f"Sending {len(messages)} messages to LLM")
 
         #  call the LLM 
         result = self.llm.invoke(messages)
 
         if self.debug:
-            print(f"[DEBUG] LLM output:")
-            print(f"  intent:   {result.intent}")
-            print(f"  slots:    {result.slots}")
-            print(f"  response: {result.response}")
+            logger.debug(f"LLM output: intent={result.intent} slots={result.slots} response={result.response}")
 
         # --- save the output ---
         self.conversation_history.append({
@@ -205,17 +206,17 @@ class StudyAgent:
 
         if result.intent == "general_chat":
             if self.debug:
-                print(f"\n[DEBUG] general_chat — skipping execution")
+                logger.debug("general_chat — skipping execution")
             log_interaction(user_message, result.intent, result.slots, result.response)
             return result.response
 
         validation = validate_slots(result.intent, result.slots)
         if self.debug:
-            print(f"\n[DEBUG] Validation result: {validation}")
+            logger.debug(f"Validation result: {validation}")
 
         if not validation["valid"]:
             if self.debug:
-                print(f"\n[DEBUG] Missing slots: {validation['missing']} — sending back to LLM")
+                logger.debug(f"Missing slots: {validation['missing']} — sending back to LLM")
 
             # feed validation result back so the LLM asks for the right slots
             validation_feedback = (
@@ -241,10 +242,7 @@ class StudyAgent:
             retry_result = self.llm.invoke(messages)
 
             if self.debug:
-                print(f"[DEBUG] Retry LLM output:")
-                print(f"  intent:   {retry_result.intent}")
-                print(f"  slots:    {retry_result.slots}")
-                print(f"  response: {retry_result.response}")
+                logger.debug(f"Retry LLM output: intent={retry_result.intent} slots={retry_result.slots} response={retry_result.response}")
 
             # swap the feedback message with the LLM's corrected response in history
             self.conversation_history[-1] = {
@@ -257,7 +255,7 @@ class StudyAgent:
 
         exec_result = execute_tool(self.db, result.intent, validation["filled"])
         if self.debug:
-            print(f"\n[DEBUG] Execution result: {exec_result}")
+            logger.debug(f"Execution result: {exec_result}")
         log_interaction(user_message, result.intent, result.slots, result.response, validation=validation, execution=exec_result)
 
         if exec_result["success"]:
