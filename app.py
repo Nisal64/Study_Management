@@ -1,18 +1,21 @@
+
+
 # app.py
 # Main entry point.
 #only UI code.
 # Connects to database through DatabaseManager.
-
-
-
 import streamlit as st
 from datetime import date, datetime,timedelta
-from database import DatabaseManager
+from database_supabase import DatabaseManager
 from config import APP_NAME, APP_ICON, EVENT_TYPES, REPEAT_TYPES, LLM_PROVIDERS
 from settings import load_settings, save_settings
-from utils import today_str, days_until, format_date, get_urgency, get_subject_by_id, format_date_full, calculate_end_time
+from utils import today_str, days_until, format_date, get_urgency, get_subject_by_id, format_date_full, calculate_end_time, format_seconds_short, calculate_streak
+import os
+from dotenv import load_dotenv
+from supabase import create_client, ClientOptions
 
-# PAGE CONFIG — must be first Streamlit call
+load_dotenv()
+
 st.set_page_config(
     page_title=APP_NAME,
     page_icon=APP_ICON,
@@ -20,30 +23,101 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# DATABASE — one instance for whole app
-# stored in session state so it persists
-# across Streamlit reruns
+# ── AUTH ──────────────────────────────────────────────────────
+# Google OAuth via Supabase, using PKCE flow so the auth code
+# comes back as ?code=... (readable by Streamlit) instead of
+# #access_token=... (which only the browser can see).
+#
+# REDIRECT_URL must match the URL Streamlit is actually served at.
+# Locally that's http://localhost:8501; on Streamlit Cloud it's
+# https://<app>.streamlit.app. Set REDIRECT_URL in the env (or in
+# the Streamlit Cloud secrets panel) to override the default.
+REDIRECT_URL = os.environ.get("REDIRECT_URL", "http://localhost:8501")
+
+# The PKCE code_verifier lives in the client's in-memory storage
+# between "click login" and "return from Google". Per-session state
+# can get wiped when the browser navigates away and back, so we keep
+# the client as a process-wide cached resource instead — same
+# instance for every session, storage survives the redirect.
+@st.cache_resource
+def get_supabase_client():
+    return create_client(
+        os.environ["SUPABASE_URL"],
+        os.environ["SUPABASE_KEY"],
+        options=ClientOptions(flow_type="pkce"),
+    )
+
+supabase = get_supabase_client()
+
+# Step 1: if Google just redirected back with ?code=..., exchange
+# it for a session. Clear the URL and rerun so the code param
+# doesn't stick around in the address bar.
+if "code" in st.query_params and "user" not in st.session_state:
+    try:
+        resp = supabase.auth.exchange_code_for_session(
+            {"auth_code": st.query_params["code"]}
+        )
+        st.session_state["user"] = resp.user
+        st.query_params.clear()
+        st.rerun()
+    except Exception as e:
+        st.query_params.clear()
+        st.error(f"Login failed: {e}")
+
+# Step 2: if there's no user in session, show the login screen
+# and stop — nothing below this runs until the user is in.
+if "user" not in st.session_state:
+    st.title("🔐 Study Planner Login")
+    st.info("Please log in with Google to continue.")
+
+    # Generate the OAuth URL fresh on every rerun. Each call creates
+    # a new PKCE code_verifier and stores it in the client; only the
+    # latest one is kept, so exchange_code_for_session on callback
+    # matches the most recent URL shown.
+    oauth = supabase.auth.sign_in_with_oauth({
+        "provider": "google",
+        "options": {
+            "redirect_to": REDIRECT_URL,
+            "skip_browser_redirect": True,
+        },
+    })
+
+    # Plain <a target="_top"> escapes Streamlit's component iframe and
+    # navigates the top-level window. No JavaScript — just HTML.
+    st.markdown(
+        f'''
+        <a href="{oauth.url}" target="_top"
+           style="display:inline-block;
+                  padding:0.6rem 1.2rem;
+                  background:#4285F4;
+                  color:white;
+                  text-decoration:none;
+                  border-radius:0.4rem;
+                  font-weight:600;">
+            Login with Google
+        </a>
+        ''',
+        unsafe_allow_html=True,
+    )
+    st.stop()
+
+# DATABASE — one instance per user, stored in session state
+# so it persists across Streamlit reruns. It's scoped to the
+# logged-in user_id, so every query is automatically filtered
+# to that user's rows only.
 if "db" not in st.session_state:
-    st.session_state.db = DatabaseManager()
+    st.session_state.db = DatabaseManager(
+        user_id=st.session_state["user"].id,
+    )
     st.session_state.db.create_tables()
     # migrate handles adding new columns to existing databases
     st.session_state.db.migrate()
-     # seed default task types on first run
-    st.session_state.db.seed_task_types()
 
-# shortcut for database instance 
+# shortcut for database instance
 db = st.session_state.db
 
-def get_task_type_names() -> list[str]:
-    """
-    Returns task type names as a plain list of strings.
-    Loaded from database so custom types are included.
-    Used in dropdowns throughout the app.
-    """
-    return [t["name"] for t in db.get_task_types()]
- 
-# PAGES — placeholders 
-# 
+# PAGES — placeholders
+
 def page_today() -> None:
     """
     Today page — shows today's tasks and timer.
@@ -401,6 +475,233 @@ def _render_deadline_panel(
 
 
 
+def page_dashboard() -> None:
+    """
+    Dashboard page — study analytics and progress tracking.
+    Shows metrics, charts, and study patterns.
+    """
+    import pandas as pd
+    import altair as alt
+    from config import COLORS
+
+    st.title("Dashboard")
+    st.caption("Your study analytics and progress")
+
+    # ── Fetch all dashboard data ──
+    daily_data       = db.get_study_time_by_date(days=365)
+    subject_data     = db.get_study_time_by_subject()
+    task_stats       = db.get_task_completion_stats()
+    planned_actual   = db.get_planned_vs_actual()
+    patterns_data    = db.get_study_patterns()
+    today_seconds    = db.get_today_study_time()
+
+    total_seconds = sum(row["total_seconds"] for row in daily_data)
+    streak = calculate_streak(daily_data)
+    total_tasks = task_stats["completed"] + task_stats["pending"]
+
+    # ── Section 1: Summary Metrics ──
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Total Study Time", format_seconds_short(total_seconds))
+    c2.metric("Current Streak", f"{streak} day{'s' if streak != 1 else ''}")
+    c3.metric("Tasks Completed", f"{task_stats['completed']} / {total_tasks}" if total_tasks > 0 else "0")
+    c4.metric("Today", format_seconds_short(today_seconds))
+
+    st.divider()
+
+    # ── Section 2: Study Time Over Time ──
+    st.markdown("#### Study Time Over Time")
+
+    range_option = st.radio(
+        "Time range",
+        ["Last 7 days", "Last 30 days", "All time"],
+        horizontal=True,
+        label_visibility="collapsed",
+    )
+    range_days = {"Last 7 days": 7, "Last 30 days": 30, "All time": 365}[range_option]
+    filtered_daily = db.get_study_time_by_date(days=range_days)
+
+    if filtered_daily:
+        df_daily = pd.DataFrame(filtered_daily)
+        df_daily["date"] = pd.to_datetime(df_daily["study_date"])
+        df_daily["hours"] = df_daily["total_seconds"] / 3600
+
+        # fill zero-days
+        all_dates = pd.date_range(
+            end=pd.Timestamp.today().normalize(),
+            periods=range_days,
+            freq="D",
+        )
+        df_daily = (
+            df_daily.set_index("date")
+            .reindex(all_dates, fill_value=0)
+            .reset_index()
+            .rename(columns={"index": "date"})
+        )
+        if "hours" not in df_daily.columns:
+            df_daily["hours"] = 0.0
+
+        chart = (
+            alt.Chart(df_daily)
+            .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+            .encode(
+                x=alt.X("date:T", title="Date"),
+                y=alt.Y("hours:Q", title="Hours"),
+                color=alt.value(COLORS["accent"]),
+                tooltip=[
+                    alt.Tooltip("date:T", title="Date", format="%b %d"),
+                    alt.Tooltip("hours:Q", title="Hours", format=".1f"),
+                ],
+            )
+        )
+        st.altair_chart(chart, use_container_width=True)
+    else:
+        st.info("Start tracking study time to see your progress here.")
+
+    st.divider()
+
+    # ── Section 3 + 4: Subject Breakdown & Task Progress ──
+    left, right = st.columns(2)
+
+    with left:
+        st.markdown("#### Time Per Subject")
+        if subject_data:
+            df_subj = pd.DataFrame(subject_data)
+            df_subj["hours"] = df_subj["total_seconds"] / 3600
+
+            color_scale = alt.Scale(
+                domain=df_subj["subject_name"].tolist(),
+                range=df_subj["subject_color"].tolist(),
+            )
+            chart = (
+                alt.Chart(df_subj)
+                .mark_bar(cornerRadiusEnd=3)
+                .encode(
+                    x=alt.X("hours:Q", title="Hours"),
+                    y=alt.Y("subject_name:N", sort="-x", title=""),
+                    color=alt.Color("subject_name:N", scale=color_scale, legend=None),
+                    tooltip=[
+                        alt.Tooltip("subject_name:N", title="Subject"),
+                        alt.Tooltip("hours:Q", title="Hours", format=".1f"),
+                    ],
+                )
+            )
+            st.altair_chart(chart, use_container_width=True)
+        else:
+            st.info("No study time recorded yet.")
+
+    with right:
+        st.markdown("#### Task Progress")
+        if total_tasks > 0:
+            completion_pct = task_stats["completed"] / total_tasks
+            st.metric("Completed", f"{task_stats['completed']} of {total_tasks}")
+            st.progress(completion_pct)
+            st.caption(f"{completion_pct:.0%} complete")
+
+            st.metric("Pending", task_stats["pending"])
+        else:
+            st.info("No tasks created yet.")
+
+    st.divider()
+
+    # ── Section 5: Planned vs Actual ──
+    st.markdown("#### Planned vs Actual")
+    if planned_actual:
+        rows = []
+        for task in planned_actual:
+            planned_hrs = (task["daily_minutes"] or 0) / 60
+            actual_hrs = task["actual_seconds"] / 3600
+            rows.append({"task": task["title"], "Planned (daily)": planned_hrs, "Actual (total)": actual_hrs})
+
+        df_pa = pd.DataFrame(rows)
+        df_melted = df_pa.melt(
+            id_vars=["task"],
+            value_vars=["Planned (daily)", "Actual (total)"],
+            var_name="type",
+            value_name="hours",
+        )
+        chart = (
+            alt.Chart(df_melted)
+            .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+            .encode(
+                x=alt.X("task:N", title="", axis=alt.Axis(labelAngle=-45)),
+                y=alt.Y("hours:Q", title="Hours"),
+                color=alt.Color(
+                    "type:N",
+                    scale=alt.Scale(
+                        domain=["Planned (daily)", "Actual (total)"],
+                        range=[COLORS["muted"], COLORS["accent"]],
+                    ),
+                    title="",
+                ),
+                xOffset="type:N",
+                tooltip=[
+                    alt.Tooltip("task:N", title="Task"),
+                    alt.Tooltip("type:N", title="Type"),
+                    alt.Tooltip("hours:Q", title="Hours", format=".1f"),
+                ],
+            )
+        )
+        st.altair_chart(chart, use_container_width=True)
+    else:
+        st.info("No active tasks to compare.")
+
+    st.divider()
+
+    # ── Section 6: Study Patterns ──
+    st.markdown("#### Study Patterns")
+    if patterns_data:
+        df_patterns = pd.DataFrame(patterns_data)
+
+        day_names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        left_col, right_col = st.columns(2)
+
+        with left_col:
+            st.markdown("##### By Day of Week")
+            df_dow = df_patterns.groupby("day_of_week", as_index=False)["total_seconds"].sum()
+            df_dow["hours"] = df_dow["total_seconds"] / 3600
+            df_dow["day"] = df_dow["day_of_week"].map(lambda x: day_names[x])
+
+            chart = (
+                alt.Chart(df_dow)
+                .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+                .encode(
+                    x=alt.X("day:N", sort=day_names, title=""),
+                    y=alt.Y("hours:Q", title="Hours"),
+                    color=alt.value(COLORS["accent"]),
+                    tooltip=[
+                        alt.Tooltip("day:N", title="Day"),
+                        alt.Tooltip("hours:Q", title="Hours", format=".1f"),
+                    ],
+                )
+            )
+            st.altair_chart(chart, use_container_width=True)
+
+        with right_col:
+            st.markdown("##### By Time of Day")
+            df_hour = df_patterns.groupby("hour", as_index=False)["total_seconds"].sum()
+            df_hour["hours"] = df_hour["total_seconds"] / 3600
+            df_hour["time"] = df_hour["hour"].map(
+                lambda h: f"{h % 12 or 12} {'AM' if h < 12 else 'PM'}"
+            )
+
+            chart = (
+                alt.Chart(df_hour)
+                .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+                .encode(
+                    x=alt.X("hour:O", title="Hour", axis=alt.Axis(labelExpr="datum.value % 12 == 0 ? '12' : datum.value % 12")),
+                    y=alt.Y("hours:Q", title="Hours"),
+                    color=alt.value(COLORS["success"]),
+                    tooltip=[
+                        alt.Tooltip("time:N", title="Time"),
+                        alt.Tooltip("hours:Q", title="Hours", format=".1f"),
+                    ],
+                )
+            )
+            st.altair_chart(chart, use_container_width=True)
+    else:
+        st.info("Start tracking study time to see your patterns.")
+
+
 def page_schedule() -> None:
     """
     Schedule page — Google Calendar style weekly view.
@@ -682,7 +983,6 @@ def _render_task_list(subjects: list[dict], tasks: list[dict]) -> None:
     Renders the full task list with filters.
     Edit and delete buttons connect to database.
     """
-    from config import TASK_TYPES
     from datetime import date, datetime
     from utils import days_until, format_date, get_urgency
 
@@ -1637,19 +1937,33 @@ def main() -> None:
     """, unsafe_allow_html=True)
     # 1. Define the Page objects
     # This connects your functions (like page_today) to the sidebar labels
-    today_pg    = st.Page(page_today,    title="Today",    icon=":material/today:")
-    schedule_pg = st.Page(page_schedule, title="Schedule", icon=":material/calendar_month:")
-    plan_pg     = st.Page(page_plan,     title="Plan",     icon=":material/edit_calendar:")
-    chat_pg     = st.Page(page_chat,     title="Chat",     icon=":material/forum:")
-    settings_pg = st.Page(page_settings, title="Settings", icon=":material/settings:")
-    #2. create the navigation 
-    pg = st.navigation([today_pg, schedule_pg, plan_pg, chat_pg, settings_pg])
+    today_pg     = st.Page(page_today,     title="Today",     icon=":material/today:")
+    dashboard_pg = st.Page(page_dashboard, title="Dashboard", icon=":material/dashboard:")
+    schedule_pg  = st.Page(page_schedule,  title="Schedule",  icon=":material/calendar_month:")
+    plan_pg      = st.Page(page_plan,      title="Plan",      icon=":material/edit_calendar:")
+    chat_pg      = st.Page(page_chat,      title="Chat",      icon=":material/forum:")
+    settings_pg  = st.Page(page_settings,  title="Settings",  icon=":material/settings:")
+    #2. create the navigation
+    pg = st.navigation([today_pg, dashboard_pg, schedule_pg, plan_pg, chat_pg, settings_pg])
+
+
 
     with st.sidebar:
         st.markdown(f"## :material/school: {APP_NAME}")
         st.divider()
-        
+
     pg.run()
+
+    # Logout / user info at the bottom of the sidebar
+    with st.sidebar:
+        st.divider()
+        st.caption(f"👤 {st.session_state['user'].email}")
+        if st.button("Log out", use_container_width=True):
+            supabase.auth.sign_out()
+            # clear auth + db so next user starts fresh
+            for key in ("user", "db"):
+                st.session_state.pop(key, None)
+            st.rerun()
  
 if __name__ == "__main__":
     main()
