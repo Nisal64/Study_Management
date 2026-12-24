@@ -514,25 +514,13 @@ def page_dashboard() -> None:
     st.title("Dashboard")
     st.caption("Your study analytics and progress")
 
-    # ── Fetch all dashboard data (cached 60s to avoid repeated DB hits) ──
-    @st.cache_data(ttl=60, show_spinner=False)
-    def _fetch_dashboard(_user_id):
-        return {
-            "daily":    db.get_study_time_by_date(days=365),
-            "subject":  db.get_study_time_by_subject(),
-            "tasks":    db.get_task_completion_stats(),
-            "planned":  db.get_planned_vs_actual(),
-            "patterns": db.get_study_patterns(),
-            "today":    db.get_today_study_time(),
-        }
-
-    _data          = _fetch_dashboard(st.session_state["user"].id)
-    daily_data     = _data["daily"]
-    subject_data   = _data["subject"]
-    task_stats     = _data["tasks"]
-    planned_actual = _data["planned"]
-    patterns_data  = _data["patterns"]
-    today_seconds  = _data["today"]
+    # ── Fetch all dashboard data ──
+    daily_data       = db.get_study_time_by_date(days=365)
+    subject_data     = db.get_study_time_by_subject()
+    task_stats       = db.get_task_completion_stats()
+    planned_actual   = db.get_planned_vs_actual()
+    patterns_data    = db.get_study_patterns()
+    today_seconds    = db.get_today_study_time()
 
     total_seconds = sum(row["total_seconds"] for row in daily_data)
     streak = calculate_streak(daily_data)
@@ -557,9 +545,7 @@ def page_dashboard() -> None:
         label_visibility="collapsed",
     )
     range_days = {"Last 7 days": 7, "Last 30 days": 30, "All time": 365}[range_option]
-    from datetime import date, timedelta
-    cutoff = (date.today() - timedelta(days=range_days)).isoformat()
-    filtered_daily = [r for r in daily_data if r["study_date"] >= cutoff]
+    filtered_daily = db.get_study_time_by_date(days=range_days)
 
     if filtered_daily:
         df_daily = pd.DataFrame(filtered_daily)
