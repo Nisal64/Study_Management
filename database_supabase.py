@@ -193,6 +193,7 @@ class DatabaseManager:
                 return True
         except psycopg2.Error as e:
             print(f"Error adding subject: {e}")
+            self._last_error = str(e)
             return False
 
     def update_subject(

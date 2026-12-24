@@ -1341,7 +1341,8 @@ def _render_add_subject_form() -> None:
                         st.success(f"✅ '{subj_name}' added!")
                         st.rerun()
                     else:
-                        st.error("Something went wrong. Try again.")
+                        err = getattr(db, '_last_error', 'unknown')
+                        st.error(f"Something went wrong: {err}")
 
 
 def _render_quick_task_form(subjects: list[dict]) -> None:
