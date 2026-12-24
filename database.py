@@ -80,15 +80,6 @@ class DatabaseManager:
                             ON DELETE CASCADE
                     )
                 """)
-                 # task types — user can add custom types
-                # is_default prevents deleting built-in types
-                cursor.execute("""
-                    CREATE TABLE IF NOT EXISTS task_types (
-                        id         INTEGER PRIMARY KEY AUTOINCREMENT,
-                        name       TEXT    NOT NULL UNIQUE,
-                        is_default INTEGER NOT NULL DEFAULT 0
-                    )
-                """)
 
                 # fixed events — lectures, classes, busy days
                 # subject_id is optional — busy days have no subject
@@ -177,25 +168,6 @@ class DatabaseManager:
                         "ALTER TABLE tasks ADD COLUMN scheduled_time TEXT"
                     )
                     print("Migration: added scheduled_time to tasks")
-
-
-                cursor.execute(
-                    """
-                    SELECT name FROM sqlite_master
-                    WHERE type='table' AND name='task_types'
-                    """
-                )
-                if not cursor.fetchone():
-                    cursor.execute(
-                        """
-                        CREATE TABLE task_types (
-                            id         INTEGER PRIMARY KEY AUTOINCREMENT,
-                            name       TEXT    NOT NULL UNIQUE,
-                            is_default INTEGER NOT NULL DEFAULT 0
-                        )
-                    """
-                    )
-                    print("Migration: created task_types table")
 
                 conn.commit()
 
@@ -510,123 +482,8 @@ class DatabaseManager:
         except sqlite3.Error as e:
             print(f"Error deleting task: {e}")
             return False
-        
-    
-    def seed_task_types(self) -> None:
-        """
-        Seeds the default task types on first run.
-        Only inserts if they don't already exist.
-        Uses INSERT OR IGNORE to prevent duplicates.
-        """
-        try:
-            with self._get_connection() as conn:
-                cursor = conn.cursor()
-                default_types = ["assignment", "exam"]
-
-                for task_type in default_types:
-                    cursor.execute(
-                        """
-                        INSERT OR IGNORE INTO task_types
-                            (name, is_default)
-                        VALUES (?, 1)
-                        """,
-                        (task_type,),
-                    )
-                conn.commit()
-
-        except sqlite3.Error as e:
-            print(f"Error seeding task types: {e}")
-
-    def get_task_types(self) -> list[dict]:
-        """
-        Returns all task types as a list of dicts.
-        Ordered with default types first then custom.
-        """
-        try:
-            with self._get_connection() as conn:
-                cursor = conn.cursor()
-                cursor.execute(
-                    """
-                    SELECT * FROM task_types
-                    ORDER BY is_default DESC, name ASC
-                    """
-                )
-                return [dict(row) for row in cursor.fetchall()]
-
-        except sqlite3.Error as e:
-            print(f"Error fetching task types: {e}")
-            return []
-
-    def add_task_type(self, name: str) -> bool:
-        """
-        Inserts a new custom task type.
-        Returns False if name already exists.
-
-        Args:
-            name: type name e.g. 'project'
-        """
-        try:
-            with self._get_connection() as conn:
-                cursor = conn.cursor()
-                cursor.execute(
-                    """
-                    INSERT INTO task_types (name, is_default)
-                    VALUES (?, 0)
-                    """,
-                    (name.lower().strip(),),
-                )
-                conn.commit()
-                return True
-
-        except sqlite3.IntegrityError:
-            # UNIQUE constraint failed — type already exists
-            print(f"Task type '{name}' already exists")
-            return False
-
-        except sqlite3.Error as e:
-            print(f"Error adding task type: {e}")
-            return False
-
-    def delete_task_type(self, type_id: int) -> bool:
-        """
-        Deletes a custom task type by id.
-        Default types cannot be deleted — checked before query.
-
-        Args:
-            type_id: which type to delete
-        """
-        try:
-            with self._get_connection() as conn:
-                cursor = conn.cursor()
-
-                # verify it is not a default type before deleting
-                cursor.execute(
-                    "SELECT is_default FROM task_types WHERE id = ?",
-                    (type_id,),
-                )
-                row = cursor.fetchone()
-
-                if not row:
-                    return False
-
-                if row["is_default"] == 1:
-                    # never allow deleting built-in types
-                    print("Cannot delete default task type")
-                    return False
-
-                cursor.execute(
-                    "DELETE FROM task_types WHERE id = ?",
-                    (type_id,),
-                )
-                conn.commit()
-                return True
-
-        except sqlite3.Error as e:
-            print(f"Error deleting task type: {e}")
-            return False
 
 
-    
     def get_fixed_events(self) -> list[dict]:
         """
         Returns all fixed events as a list of dicts.
@@ -1095,6 +952,165 @@ class DatabaseManager:
         except sqlite3.Error as e:
             print(f"Error fetching timer sessions: {e}")
             return []
+
+    #  Dashboard Queries 
+
+    def get_study_time_by_date(self, days: int = 30) -> list[dict]:
+        """
+        Returns daily study totals for the last N days.
+        Used by Dashboard for the study-over-time chart.
+        """
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute(
+                    """
+                    SELECT
+                        DATE(start_time) AS study_date,
+                        SUM(duration_seconds) AS total_seconds
+                    FROM timer_sessions
+                    WHERE start_time >= DATE('now', ? || ' days')
+                      AND duration_seconds > 0
+                    GROUP BY DATE(start_time)
+                    ORDER BY study_date ASC
+                    """,
+                    (f"-{days}",),
+                )
+                return [dict(row) for row in cursor.fetchall()]
+        except sqlite3.Error as e:
+            print(f"Error getting study time by date: {e}")
+            return []
+
+    def get_study_time_by_subject(self) -> list[dict]:
+        """
+        Returns total study seconds per subject.
+        Used by Dashboard for subject breakdown chart.
+        """
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute(
+                    """
+                    SELECT
+                        subjects.name  AS subject_name,
+                        subjects.color AS subject_color,
+                        SUM(timer_sessions.duration_seconds) AS total_seconds
+                    FROM timer_sessions
+                    JOIN tasks    ON timer_sessions.task_id = tasks.id
+                    JOIN subjects ON tasks.subject_id       = subjects.id
+                    WHERE timer_sessions.duration_seconds > 0
+                    GROUP BY subjects.id
+                    ORDER BY total_seconds DESC
+                    """
+                )
+                return [dict(row) for row in cursor.fetchall()]
+        except sqlite3.Error as e:
+            print(f"Error getting study time by subject: {e}")
+            return []
+
+    def get_task_completion_stats(self) -> dict:
+        """
+        Returns completed and pending task counts.
+        Used by Dashboard for task progress section.
+        """
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute(
+                    """
+                    SELECT
+                        SUM(CASE WHEN completed = 1 THEN 1 ELSE 0 END) AS completed,
+                        SUM(CASE WHEN completed = 0 THEN 1 ELSE 0 END) AS pending
+                    FROM tasks
+                    WHERE task_type != 'quick'
+                    """
+                )
+                row = cursor.fetchone()
+                return {
+                    "completed": row["completed"] or 0,
+                    "pending": row["pending"] or 0,
+                }
+        except sqlite3.Error as e:
+            print(f"Error getting task completion stats: {e}")
+            return {"completed": 0, "pending": 0}
+
+    def get_planned_vs_actual(self) -> list[dict]:
+        """
+        Returns planned daily_minutes vs actual tracked seconds per task.
+        Used by Dashboard for planned-vs-actual comparison.
+        """
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute(
+                    """
+                    SELECT
+                        tasks.id,
+                        tasks.title,
+                        tasks.daily_minutes,
+                        tasks.created_at,
+                        subjects.name AS subject_name,
+                        COALESCE(SUM(timer_sessions.duration_seconds), 0) AS actual_seconds
+                    FROM tasks
+                    LEFT JOIN timer_sessions ON timer_sessions.task_id = tasks.id
+                                            AND timer_sessions.duration_seconds > 0
+                    JOIN subjects ON tasks.subject_id = subjects.id
+                    WHERE tasks.completed = 0
+                      AND tasks.task_type != 'quick'
+                    GROUP BY tasks.id
+                    ORDER BY tasks.title ASC
+                    """
+                )
+                return [dict(row) for row in cursor.fetchall()]
+        except sqlite3.Error as e:
+            print(f"Error getting planned vs actual: {e}")
+            return []
+
+    def get_study_patterns(self) -> list[dict]:
+        """
+        Returns study time grouped by day-of-week and hour.
+        Used by Dashboard for study pattern heatmap.
+        """
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute(
+                    """
+                    SELECT
+                        CAST(strftime('%w', start_time) AS INTEGER) AS day_of_week,
+                        CAST(strftime('%H', start_time) AS INTEGER) AS hour,
+                        SUM(duration_seconds) AS total_seconds
+                    FROM timer_sessions
+                    WHERE duration_seconds > 0
+                    GROUP BY day_of_week, hour
+                    ORDER BY day_of_week, hour
+                    """
+                )
+                return [dict(row) for row in cursor.fetchall()]
+        except sqlite3.Error as e:
+            print(f"Error getting study patterns: {e}")
+            return []
+
+    def get_today_study_time(self) -> int:
+        """
+        Returns total seconds studied today across all tasks.
+        Used by Dashboard summary metrics.
+        """
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute(
+                    """
+                    SELECT COALESCE(SUM(duration_seconds), 0) AS total
+                    FROM timer_sessions
+                    WHERE DATE(start_time) = DATE('now')
+                      AND duration_seconds > 0
+                    """
+                )
+                return cursor.fetchone()["total"]
+        except sqlite3.Error as e:
+            print(f"Error getting today study time: {e}")
+            return 0
 
     def get_full_context(self) -> str:
         """

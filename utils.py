@@ -168,6 +168,28 @@ def get_urgency(days_left: int) -> str:
         return "none"
 
 
+def calculate_streak(daily_data: list[dict]) -> int:
+    """
+    Counts consecutive study days ending at today.
+    Used by Dashboard for streak metric.
+
+    Args:
+        daily_data: list of dicts with "study_date" keys (YYYY-MM-DD)
+    """
+    if not daily_data:
+        return 0
+
+    studied_dates = {row["study_date"] for row in daily_data}
+    streak = 0
+    current = date.today()
+
+    while current.strftime("%Y-%m-%d") in studied_dates:
+        streak += 1
+        current -= timedelta(days=1)
+
+    return streak
+
+
 def get_subject_by_id(
     subjects: list[dict],
     subject_id: int,

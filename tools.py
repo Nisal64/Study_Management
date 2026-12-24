@@ -21,7 +21,7 @@ TOOL_REGISTRY = {
         "description": "Add a new study subject",
         "required": {
             "name":       "full subject name e.g. 'Linear Algebra'",
-            "short_code": "uppercase abbreviation e.g. 'LA'. Always derive from name if not provided.",
+            "short_code": "uppercase abbreviation e.g. 'LA'. Always derive from the subject name and fill with a appropriate short code not provided.",
         },
         "optional": {
             "color": {
@@ -661,7 +661,6 @@ def execute_tool(db, intent: str, slots: dict) -> dict:
 #     db = DatabaseManager()
 #     db.create_tables()
 #     db.migrate()
-#     db.seed_task_types()
 
 #     print("=" * 50)
 #     print("TOOL EXECUTION PIPELINE TEST")

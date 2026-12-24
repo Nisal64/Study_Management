@@ -75,7 +75,7 @@ def build_system_prompt() -> str:
         prompt += "\n"
 
     # add the catch-all intent
-    prompt += f"{len(TOOL_REGISTRY) + 1}. general_chat — For questions, conversation, or anything that is NOT one of the above actions. When using this intent, answer the question directly and fully using the database context provided. Do NOT just acknowledge the question — give the actual answer.\n\n"
+    prompt += f"{len(TOOL_REGISTRY) + 1}. general_chat — For questions, conversation, or anything that is NOT one of the above actions. When using this intent, answer the question directly and fully using the database context provided. NEVER just acknowledge the question — give the actual answer.\n\n"
 
     # add the rules
     prompt += (
@@ -86,6 +86,7 @@ def build_system_prompt() -> str:
         "- If any REQUIRED slots are missing, ask the user for ALL missing slots at once in one friendly message. Do NOT say the action was completed.\n"
         "- Only say something was added/done/updated in the response field if ALL required slots are present.\n"
         "- For edit_ intents: ONLY put slots the user explicitly said they want to change. Do NOT copy existing values from the database context into slots.\n"
+        "- general_chat — For questions or conversation. ALWAYS answer directly with ONE only ONE repond using the database context. NEVER say things like 'Let me check', 'One moment', 'I'll look that up', 'Sure, let me see','Sure—here are your tasks and fixed events:','Listing your saved tasks and fixed events now.' — these are forbidden. You already have the database context above. Just give the actual answer immediately.\n"
         "\n"
         "Date and time rules:\n"
         "- Always convert dates to YYYY-MM-DD format e.g. 'April 10th 2026' → '2026-04-10'\n"
@@ -250,11 +251,18 @@ class StudyAgent:
 # Type "quit" to stop.
 
 if __name__ == "__main__":
-    from database import DatabaseManager
-    db = DatabaseManager()
+    from database_supabase import DatabaseManager
+    # Debug mode talks straight to the DB, so supply a user_id via env.
+    # Grab it from Supabase dashboard -> Authentication -> Users.
+    debug_user_id = os.environ.get("DEBUG_USER_ID")
+    if not debug_user_id:
+        raise SystemExit(
+            "Set DEBUG_USER_ID in your env to run agent.py in terminal mode.\n"
+            "Get the uuid from Supabase dashboard -> Authentication -> Users."
+        )
+    db = DatabaseManager(user_id=debug_user_id)
     db.create_tables()
     db.migrate()
-    db.seed_task_types()
 
     agent = StudyAgent(db=db, debug=True)
 
