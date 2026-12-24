@@ -10,6 +10,7 @@ from config import LOG_FILE
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
+logger.addHandler(logging.StreamHandler())
 
 
 def log_interaction(
