@@ -8,8 +8,7 @@ from langchain.chat_models import init_chat_model
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 from pydantic import BaseModel, Field
 from tools import TOOL_REGISTRY, validate_slots, execute_tool
-from config import LLM_MODEL, LLM_PROVIDER, LLM_PROVIDERS, LLM_PROVIDER_MAP
-from settings import load_settings
+from config import LLM_MODEL, LLM_PROVIDER
 from logger import log_interaction
 
 
@@ -132,21 +131,7 @@ class StudyAgent:
         self.conversation_history = []
         self.system_prompt = build_system_prompt()
 
-        # load settings from settings.json, fall back to config.py defaults
-        settings   = load_settings()
-        provider   = settings["provider"] if settings["provider"] else LLM_PROVIDER
-        model      = settings["model"]    if settings["model"]    else LLM_MODEL
-        api_key    = settings["api_key"]
-
-        # set the API key in the process environment so LangChain picks it up
-        env_var = LLM_PROVIDERS.get(provider, {}).get("env_var")
-        if env_var and api_key:
-            os.environ[env_var] = api_key
-
-        # convert display name to LangChain provider string
-        lc_provider = LLM_PROVIDER_MAP.get(provider, LLM_PROVIDER)
-
-        base_llm = init_chat_model(model=model, model_provider=lc_provider)
+        base_llm = init_chat_model(model=LLM_MODEL, model_provider=LLM_PROVIDER)
         self.llm = base_llm.with_structured_output(LLMResponse, method="function_calling")
 
         if self.debug:

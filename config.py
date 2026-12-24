@@ -36,27 +36,7 @@ REPEAT_TYPES = ["once", "daily", "weekly"]
 
 # LLM config
 LLM_PROVIDER = "openai"
-LLM_MODEL    = "gpt-5.4-nano"
-
-# Maps display name → LangChain provider string
-LLM_PROVIDER_MAP = {
-    "OpenAI":         "openai",
-    "Anthropic":      "anthropic",
-    "Google":         "google_genai",
-    "Groq":           "groq",
-    "Ollama (local)": "ollama",
-}
-
-# Provider definitions — used in the Settings page UI
-# key_label / key_placeholder: None means no API key needed (local)
-LLM_PROVIDERS = {
-    "OpenAI": {
-        "key_label":       "OpenAI API Key",
-        "key_placeholder": "sk-...",
-        "models":          ["gpt-5.4-nano"],
-        "env_var":         "OPENAI_API_KEY",
-    },
-}
+LLM_MODEL    = "gpt-5.4-mini"
 
 # Log file
 LOG_FILE = "agent_log.jsonl"

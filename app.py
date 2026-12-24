@@ -7,8 +7,7 @@
 import streamlit as st
 from datetime import date, datetime,timedelta
 from database_supabase import DatabaseManager
-from config import APP_NAME, APP_ICON, EVENT_TYPES, REPEAT_TYPES, LLM_PROVIDERS
-from settings import load_settings, save_settings
+from config import APP_NAME, APP_ICON, EVENT_TYPES, REPEAT_TYPES
 from utils import today_str, days_until, format_date, get_urgency, get_subject_by_id, format_date_full, calculate_end_time, format_seconds_short, calculate_streak
 import os
 import base64
@@ -1824,14 +1823,8 @@ def page_chat() -> None:
 
     st.title("Chat")
 
-    # reinitialise agent if settings changed since last init
-    current_settings = load_settings()
-    if (
-        "chat_agent" not in st.session_state
-        or st.session_state.get("chat_agent_settings") != current_settings
-    ):
-        st.session_state.chat_agent          = StudyAgent(db=st.session_state.db)
-        st.session_state.chat_agent_settings = current_settings
+    if "chat_agent" not in st.session_state:
+        st.session_state.chat_agent = StudyAgent(db=st.session_state.db)
 
     # initialise message display history once per session
     if "chat_messages" not in st.session_state:
@@ -1875,73 +1868,6 @@ def page_chat() -> None:
             {"role": "assistant", "content": reply}
         )
 
-def page_settings() -> None:
-    """
-    Settings page — configure the AI model and API key.
-    Reads current values from settings.json on load.
-    Writes back to settings.json on save.
-    """
-    st.title("Settings")
-
-    st.markdown("### AI Model")
-
-    current = load_settings()
-    provider_names = list(LLM_PROVIDERS.keys())
-    current_provider_index = provider_names.index(current["provider"]) \
-        if current["provider"] in provider_names else 0
-
-    col1, col2 = st.columns(2)
-
-    with col1:
-        selected_provider = st.selectbox(
-            "Provider",
-            provider_names,
-            index=current_provider_index,
-            key="settings_provider",
-        )
-
-    provider_info = LLM_PROVIDERS[selected_provider]
-
-    with col2:
-        model_options = provider_info["models"]
-        current_model_index = model_options.index(current["model"]) \
-            if current["model"] in model_options else 0
-        selected_model = st.selectbox(
-            "Model",
-            model_options,
-            index=current_model_index,
-            key="settings_model",
-        )
-
-    # if the saved model isn't in the dropdown list, pre-fill the custom field
-    saved_is_custom = current["model"] not in model_options
-    custom_model = st.text_input(
-        "Or type a custom model name",
-        value=current["model"] if saved_is_custom else "",
-        placeholder="e.g. gpt-4o-2024-11-20",
-        key="settings_custom_model",
-    )
-
-    if provider_info["key_label"]:
-        api_key = st.text_input(
-            provider_info["key_label"],
-            value=current["api_key"],
-            placeholder=provider_info["key_placeholder"],
-            type="password",
-            key="settings_api_key",
-        )
-    else:
-        st.info("Ollama runs locally — no API key needed. Make sure Ollama is running on your machine.")
-        api_key = ""
-
-    st.divider()
-
-    if st.button("💾 Save Settings", use_container_width=True, key="save_settings_btn"):
-        final_model = custom_model.strip() if custom_model.strip() else selected_model
-        save_settings(provider=selected_provider, model=final_model, api_key=api_key)
-        st.success(f"Saved — {selected_provider} / {final_model}")
-
-
 #
 # ROUTER
 def main() -> None:
@@ -1970,9 +1896,8 @@ def main() -> None:
     schedule_pg  = st.Page(page_schedule,  title="Schedule",  icon=":material/calendar_month:")
     plan_pg      = st.Page(page_plan,      title="Plan",      icon=":material/edit_calendar:")
     chat_pg      = st.Page(page_chat,      title="Chat",      icon=":material/forum:")
-    settings_pg  = st.Page(page_settings,  title="Settings",  icon=":material/settings:")
     #2. create the navigation
-    pg = st.navigation([today_pg, dashboard_pg, schedule_pg, plan_pg, chat_pg, settings_pg])
+    pg = st.navigation([today_pg, dashboard_pg, schedule_pg, plan_pg, chat_pg])
 
 
 
