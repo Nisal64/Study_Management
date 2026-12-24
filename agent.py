@@ -12,8 +12,9 @@ from tools import TOOL_REGISTRY, validate_slots, execute_tool
 from config import LLM_MODEL, LLM_PROVIDER
 from logger import log_interaction
 
-logging.basicConfig(level=logging.DEBUG)
+logging.basicConfig(level=logging.WARNING)
 logger = logging.getLogger(__name__)
+logger.setLevel(logging.DEBUG)
 
 
 # LLM RESPONSE SCHEMA
