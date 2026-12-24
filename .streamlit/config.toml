@@ -1,0 +1,5 @@
+[theme]
+primaryColor        = "#4f66ec"   # COLORS["accent"]
+backgroundColor     = "#fdfdfd"   # COLORS["background"]
+secondaryBackgroundColor = "#e6e6e6"  # COLORS["border"]
+textColor           = "#1e293b"   # COLORS["dark"]

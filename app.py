@@ -67,11 +67,9 @@ def render_sidebar() -> None:
             ):
                 st.session_state.page = page
 
-        st.divider()
-        st.caption("Phase 2 — Real Data")
 
 # 
-# PAGES — placeholders for now
+# PAGES — placeholders 
 # 
 def page_today() -> None:
     """
@@ -504,120 +502,6 @@ def page_schedule() -> None:
         key="schedule_calendar",
     )
 
-# def _render_schedule_day(
-#     current_date,
-#     today,
-#     tasks: list[dict],
-#     subjects: list[dict],
-# ) -> None:
-#     """
-#     Renders a single day column on the schedule page.
-#     Shows tasks that are active on this day — meaning
-#     the day is between today and the task deadline.
-
-#     Args:
-#         current_date: the date this column represents
-#         today:        today's date for highlighting
-#         tasks:        all tasks from database
-#         subjects:     all subjects for color lookup
-#     """
-#     from datetime import datetime
-
-#     is_today    = current_date == today
-#     date_str    = current_date.strftime("%Y-%m-%d")
-#     day_name    = current_date.strftime("%a")
-#     day_number  = current_date.strftime("%d")
-#     month_short = current_date.strftime("%b")
-
-#     # highlight today's column header
-#     if is_today:
-#         st.markdown(
-#             f"<div style='text-align:center;"
-#             f"background:#4F6D7A;color:white;"
-#             f"border-radius:8px;padding:6px;'>"
-#             f"<b>{day_name}</b><br>"
-#             f"<span style='font-size:1.3em'><b>{day_number}</b></span><br>"
-#             f"<small>{month_short}</small>"
-#             f"</div>",
-#             unsafe_allow_html=True,
-#         )
-#     else:
-#         st.markdown(
-#             f"<div style='text-align:center;"
-#             f"padding:6px;'>"
-#             f"<b>{day_name}</b><br>"
-#             f"<span style='font-size:1.3em'>{day_number}</span><br>"
-#             f"<small>{month_short}</small>"
-#             f"</div>",
-#             unsafe_allow_html=True,
-#         )
-
-#     st.markdown("")
-
-#     # filter tasks that are active on this day
-#     # a task is active if current_date is before or on its deadline
-#     # and current_date is today or in the future
-#     day_tasks = []
-#     for task in tasks:
-#         if task["completed"]:
-#             continue
-#         if not task["deadline"]:
-#             continue
-
-#         deadline = datetime.strptime(
-#             task["deadline"], "%Y-%m-%d"
-#         ).date()
-
-#         # show task on this day if deadline is today or later
-#         if current_date <= deadline:
-#             day_tasks.append(task)
-
-#     if not day_tasks:
-#         st.markdown(
-#             "<div style='text-align:center;"
-#             "color:#aaa;font-size:0.8em;'>"
-#             "—"
-#             "</div>",
-#             unsafe_allow_html=True,
-#         )
-#         return
-
-#     # render each task as a colored pill
-#     for task in day_tasks:
-#         subject = get_subject_by_id(
-#             subjects=subjects,
-#             subject_id=task["subject_id"],
-#         )
-
-#         color        = subject["color"] if subject else "#888"
-#         subject_name = subject["short_code"] if subject else "?"
-#         days_left    = days_until(date_str=task["deadline"])
-
-#         # urgent tasks get a red border
-#         border = (
-#             "2px solid #C06C84"
-#             if get_urgency(days_left=days_left) == "high"
-#             else f"1px solid {color}"
-#         )
-
-#         st.markdown(
-#             f"<div style='"
-#             f"background:{color}22;"
-#             f"border:{border};"
-#             f"border-left:4px solid {color};"
-#             f"border-radius:6px;"
-#             f"padding:4px 6px;"
-#             f"margin-bottom:4px;"
-#             f"font-size:0.75em;"
-#             f"'>"
-#             f"<b>{subject_name}</b><br>"
-#             f"{task['title'][:20]}{'...' if len(task['title']) > 20 else ''}<br>"
-#             f"<span style='color:{color}'>{task['daily_minutes']}min</span>"
-#             f"</div>",
-#             unsafe_allow_html=True,
-#         )
-
-
 def page_plan() -> None:
     """
     Plan page — manage tasks and subjects.
@@ -729,11 +613,6 @@ def _render_add_task_form(subjects: list[dict]) -> None:
                                     st.rerun()
 
 
-
-
-
-
-        
 
         # ── Main form ──
         with st.form("add_task_form"):
@@ -1739,22 +1618,65 @@ def _render_fixed_event_list(
                     st.toast(f"'{event['title']}' deleted.")
                     st.rerun()
 
-
-
-
-
-
-
-
-
-
 def page_chat() -> None:
+    """
+    Chat page — conversational AI assistant backed by llama3 via Ollama(maybe in future will add the ablility to change thenmodel ).
+    One ChatAgent instance is stored in session_state so conversation
+    state persists across Streamlit reruns.
+    """
+    from agent import StudyAgent
+
     st.title("Chat")
-    st.info("🚧 Coming in Phase 3")
+
+    # initialise agent once per session
+    if "chat_agent" not in st.session_state:
+        st.session_state.chat_agent = StudyAgent(db=st.session_state.db)
+
+    # initialise message display history once per session
+    if "chat_messages" not in st.session_state:
+        st.session_state.chat_messages = [
+            {
+                "role": "assistant",
+                "content": (
+                    "Hi! I'm your study assistant. "
+                    "You can ask me things like:\n"
+                    "- \"add a study session 10 AM to 11 AM\"\n"
+                    "- \"add a database assignment due Friday\"\n"
+                    "- \"what do I have today?\"\n"
+                    "- \"what's due soon?\""
+                ),
+            }
+        ]
+
+    # render all previous messages
+    for message in st.session_state.chat_messages:
+        with st.chat_message(message["role"]):
+            st.markdown(message["content"])
+
+    # chat input — returns None until the user submits
+    user_input = st.chat_input("Ask me anything about your study plan...")
+
+    if user_input:
+        # show the user's message immediately
+        st.session_state.chat_messages.append(
+            {"role": "user", "content": user_input}
+        )
+        with st.chat_message("user"):
+            st.markdown(user_input)
+
+        # get reply from agent
+        with st.chat_message("assistant"):
+            with st.spinner("Thinking..."):
+                reply = st.session_state.chat_agent.chat(user_input)
+            st.markdown(reply)
+
+        st.session_state.chat_messages.append(
+            {"role": "assistant", "content": reply}
+        )
 
 # 
 # ROUTER
-# 
+#
 def main() -> None:
     """
     Main entry point.

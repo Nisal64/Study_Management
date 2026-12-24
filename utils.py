@@ -6,7 +6,7 @@
 # - No AI code here
 # - Pure Python only
 from datetime import date, datetime, timedelta
-from config import URGENCY
+from config import URGENCY, COLORS
 
 
 
@@ -224,7 +224,7 @@ def build_calendar_events(
             (s for s in subjects if s["id"] == task["subject_id"]),
             None,
         )
-        color = subject["color"] if subject else "#888"
+        color = subject["color"] if subject else COLORS["muted"]
 
         # deadline as end boundary
         deadline = None

@@ -1095,4 +1095,49 @@ class DatabaseManager:
         except sqlite3.Error as e:
             print(f"Error fetching timer sessions: {e}")
             return []
-        
+
+    def get_full_context(self) -> str:
+        """
+        Returns the entire database state as a JSON string.
+        Injected into the LLM on every call so it always has full context.
+        """
+        import json
+
+        subjects = self.get_subjects()
+        subject_map = {s["id"]: s["name"] for s in subjects}
+
+        tasks = self.get_tasks()
+        events = self.get_fixed_events()
+
+        context = {
+            "subjects": [
+                {"name": s["name"], "code": s["short_code"]}
+                for s in subjects
+            ],
+            "tasks": [
+                {
+                    "title": t["title"],
+                    "subject": subject_map.get(t["subject_id"], "unknown"),
+                    "deadline": t["deadline"],
+                    "scheduled_days": t["scheduled_days"],
+                    "scheduled_time": t["scheduled_time"],
+                    "daily_minutes": t["daily_minutes"],
+                    "completed": bool(t["completed"]),
+                }
+                for t in tasks
+            ],
+            "fixed_events": [
+                {
+                    "title": e["title"],
+                    "event_type": e["event_type"],
+                    "start_date": e["start_date"],
+                    "start_time": e["start_time"],
+                    "duration_mins": e["duration_mins"],
+                    "repeat_type": e["repeat_type"],
+                    "repeat_days": e["repeat_days"],
+                }
+                for e in events
+            ],
+        }
+
+        return json.dumps(context, indent=2)

@@ -8,15 +8,17 @@ APP_ICON = "📚"
 # Database filename
 DB_NAME = "study_planner.db"
 
-# Colour palette
+# Colour FOR utils.py
 COLORS = {
-    "dark":       "#2D2A26",
-    "background": "#F8F7F4",
-    "muted":      "#8A8680",
-    "border":     "#E8E5E0",
-    "success":    "#7FBF7F",
-    "danger":     "#C06C84",
-    "warning":    "#C0956C",
+    "dark":       "#0F172A",
+    "background": "#F8FAFC",
+    "muted":      "#64748B",
+    "border":     "#E2E8F0",
+    "success":    "#059669",
+    "danger":     "#DC2626",
+    "warning":    "#D97706",
+    "accent":     "#4F46E5",
+    "accent_bg":  "#EEF2FF",
 }
 
 # Urgency thresholds in days
@@ -35,3 +37,18 @@ EVENT_TYPES = ["lecture", "class", "busy", "other"]
 
 # Repeat types — used in fixed event forms
 REPEAT_TYPES = ["once", "daily", "weekly"]
+
+# LLM config
+# Switch models by changing only these two lines.
+# Providers: "ollama" | "openai" | "anthropic" | "google_genai" | "groq"
+# API keys must be set as environment variables — not here.
+#   openai      → OPENAI_API_KEY
+#   anthropic   → ANTHROPIC_API_KEY
+#   google_genai→ GOOGLE_API_KEY
+#   groq        → GROQ_API_KEY
+#   ollama      → no key needed
+LLM_PROVIDER = "openai"
+LLM_MODEL    = "gpt-5.4"
+
+# Log file
+LOG_FILE = "agent_log.jsonl"
