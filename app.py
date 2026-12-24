@@ -1,17 +1,18 @@
 # app.py
-# Main entry point. Only UI code lives here.
+# Main entry point.
+#only UI code.
 # Connects to database through DatabaseManager.
-# No SQL here — all data operations go through database.py
 
-# top of app.py
+
+
 import streamlit as st
 from datetime import date, datetime,timedelta
 from database import DatabaseManager
-from config import APP_NAME, APP_ICON, EVENT_TYPES, REPEAT_TYPES
+from config import APP_NAME, APP_ICON, EVENT_TYPES, REPEAT_TYPES, LLM_PROVIDERS
+from settings import load_settings, save_settings
 from utils import today_str, days_until, format_date, get_urgency, get_subject_by_id, format_date_full, calculate_end_time
-# 
+
 # PAGE CONFIG — must be first Streamlit call
-# 
 st.set_page_config(
     page_title=APP_NAME,
     page_icon=APP_ICON,
@@ -22,7 +23,6 @@ st.set_page_config(
 # DATABASE — one instance for whole app
 # stored in session state so it persists
 # across Streamlit reruns
-# 
 if "db" not in st.session_state:
     st.session_state.db = DatabaseManager()
     st.session_state.db.create_tables()
@@ -31,7 +31,7 @@ if "db" not in st.session_state:
      # seed default task types on first run
     st.session_state.db.seed_task_types()
 
-# shortcut so we don't type st.session_state.db everywhere
+# shortcut for database instance 
 db = st.session_state.db
 
 def get_task_type_names() -> list[str]:
@@ -41,34 +41,7 @@ def get_task_type_names() -> list[str]:
     Used in dropdowns throughout the app.
     """
     return [t["name"] for t in db.get_task_types()]
-# 
-# SIDEBAR
-# 
-def render_sidebar() -> None:
-    """
-    Renders the sidebar navigation.
-    Stores current page in session state.
-    """
-    with st.sidebar:
-        st.markdown(f"## {APP_ICON} {APP_NAME}")
-        st.divider()
-
-        pages = ["Today", "Schedule", "Plan", "Chat"]
-        icons  = ["◉", "▦", "◈", "💬"]
-
-        if "page" not in st.session_state:
-            st.session_state.page = "Today"
-
-        for icon, page in zip(icons, pages):
-            if st.button(
-                f"{icon}  {page}",
-                use_container_width=True,
-                key=f"nav_{page}",
-            ):
-                st.session_state.page = page
-
-
-# 
+ 
 # PAGES — placeholders 
 # 
 def page_today() -> None:
@@ -553,64 +526,12 @@ def _render_add_task_form(subjects: list[dict]) -> None:
 
         # ── Subject, Type, and "+ add type" — OUTSIDE the form ──
         # popover cannot be nested inside st.form
-        col_subj, col_type, col_add, col_del = st.columns([3, 3, 0.5, 0.5])
-        with col_subj:
-            subject_names    = [s["name"] for s in subjects]
-            selected_subject = st.selectbox(
-                "Subject",
-                subject_names,
-                key="add_task_subject",
-            )
-        with col_type:
-            task_type = st.selectbox(
-                "Type",
-                get_task_type_names(),
-                key="add_task_type",
-            )
-        with col_add:
-            st.markdown("<br>", unsafe_allow_html=True)
-            with st.popover("➕"):
-                new_type_name = st.text_input(
-                    "New type",
-                    placeholder="e.g. project",
-                    label_visibility="collapsed",
-                    key="new_type_input",
-                )
-                if st.button(
-                    "Add",
-                    use_container_width=True,
-                    key="add_type_btn",
-                ):
-                    if new_type_name.strip():
-                        success = db.add_task_type(
-                            name=new_type_name.strip().lower(),
-                        )
-                        if success:
-                            st.rerun()
-                        else:
-                            st.error("Already exists.")
-        with col_del:
-            st.markdown("<br>", unsafe_allow_html=True)
-            with st.popover("🗑️"):
-                    custom_types = [
-                        t for t in db.get_task_types()
-                        if t["name"] not in ["exam", "assignment", "quick"]
-                    ]
-                    if not custom_types:
-                        st.caption("No custom types to delete.")
-                    else:
-                        for t in custom_types:
-                            col_name, col_btn = st.columns([2, 1])
-                            with col_name:
-                                st.text(t["name"])
-                            with col_btn:
-                                if st.button(
-                                    "✕",
-                                    key=f"del_type_{t['name']}",
-                                    use_container_width=True,
-                                ):
-                                    db.delete_task_type(type_id=t["id"])
-                                    st.rerun()
+        subject_names    = [s["name"] for s in subjects]
+        selected_subject = st.selectbox(
+            "Subject",
+            subject_names,
+            key="add_task_subject",
+        )
 
 
 
@@ -622,9 +543,7 @@ def _render_add_task_form(subjects: list[dict]) -> None:
                 placeholder="e.g. Study for Database Exam",
             )
 
-            # quick tasks only need a title and subject
-            # no deadline, no schedule needed
-            is_quick = task_type == "quick"
+            is_quick = False
 
             deadline       = None
             daily_minutes  = 0
@@ -744,7 +663,7 @@ def _render_add_task_form(subjects: list[dict]) -> None:
                 success = db.add_task(
                     title=title.strip(),
                     subject_id=subject["id"],
-                    task_type=task_type,
+                    task_type="assignment",
                     deadline=str(deadline) if deadline else None,
                     daily_minutes=daily_minutes,
                     scheduled_days=scheduled_days,
@@ -771,66 +690,25 @@ def _render_task_list(subjects: list[dict], tasks: list[dict]) -> None:
         st.info("No tasks yet. Add one above!")
         return
 
-    # ── Filters ──
-    col1, col2 = st.columns([2, 1])
-    with col1:
-        subject_options  = ["All Subjects"] + [s["name"] for s in subjects]
-        selected_subject = st.selectbox(
-            "",
-            subject_options,
-            label_visibility="collapsed",
-            key="filter_subject",
-        )
-    with col2:
-        type_options  = ["All Types"] + get_task_type_names()
-        selected_type = st.selectbox(
-            "",
-            type_options,
-            label_visibility="collapsed",
-            key="filter_type",
-        )
-
-    # apply filters
-    filtered = tasks
-    if selected_subject != "All Subjects":
-        subject = next(
-            (s for s in subjects if s["name"] == selected_subject),
-            None,
-        )
-        if subject:
-            filtered = [t for t in filtered if t["subject_id"] == subject["id"]]
-    if selected_type != "All Types":
-        filtered = [t for t in filtered if t["task_type"] == selected_type]
-
-    if not filtered:
-        st.info("No tasks match the selected filters.")
-        return
-
     # ── Edit form — shows when edit button clicked ──
     if st.session_state.get("editing_task_id"):
         _render_edit_task_form(subjects=subjects)
         st.divider()
 
-    # ── Task list grouped by type ──
-    default_labels = {
-        "exam":       "📚 Exam Prep",
-        "assignment": "📋 Assignments & Projects",
-        "quick":      "⚡ Quick Tasks",
-    }
-    type_labels = {}
-    for name in get_task_type_names():
-        type_labels[name] = default_labels.get(
-            name, f"📂 {name.title()}"
-        )
+    # ── Task list: regular tasks first, quick tasks at the bottom ──
+    regular_tasks = [t for t in tasks if t["task_type"] != "quick"]
+    quick_tasks   = [t for t in tasks if t["task_type"] == "quick"]
 
-    for task_type, label in type_labels.items():
-        tasks_of_type = [t for t in filtered if t["task_type"] == task_type]
-        if not tasks_of_type:
+    for section_tasks, label in [
+        (regular_tasks, "📋 Tasks"),
+        (quick_tasks,   "⚡ Quick Tasks"),
+    ]:
+        if not section_tasks:
             continue
 
         st.markdown(f"**{label}**")
 
-        for task in tasks_of_type:
+        for task in section_tasks:
             from utils import get_subject_by_id
             subject      = get_subject_by_id(
                 subjects=subjects,
@@ -846,7 +724,7 @@ def _render_task_list(subjects: list[dict], tasks: list[dict]) -> None:
                         st.markdown(f"~~**{task['title']}**~~")
                     else:
                         st.markdown(f"**{task['title']}**")
-                    st.caption(f"{subject_name}  ·  {task['task_type']}")
+                    st.caption(subject_name)
 
                 with col2:
                     if task["deadline"]:
@@ -919,27 +797,17 @@ def _render_edit_task_form(subjects: list[dict]) -> None:
             value=task["title"],
         )
 
-        col1, col2 = st.columns(2)
-        with col1:
-            subject_names         = [s["name"] for s in subjects]
-            current_subject_index = next(
-                (i for i, s in enumerate(subjects)
-                 if s["id"] == task["subject_id"]),
-                0,
-            )
-            new_subject = st.selectbox(
-                "Subject",
-                subject_names,
-                index=current_subject_index,
-            )
-        with col2:
-            type_index = get_task_type_names().index(task["task_type"]) \
-                if task["task_type"] in get_task_type_names() else 0
-            new_type = st.selectbox(
-                "Type",
-                get_task_type_names(),
-                index=type_index,
-            )
+        subject_names         = [s["name"] for s in subjects]
+        current_subject_index = next(
+            (i for i, s in enumerate(subjects)
+             if s["id"] == task["subject_id"]),
+            0,
+        )
+        new_subject = st.selectbox(
+            "Subject",
+            subject_names,
+            index=current_subject_index,
+        )
 
         col3, col4 = st.columns(2)
         with col3:
@@ -1074,7 +942,7 @@ def _render_edit_task_form(subjects: list[dict]) -> None:
                 task_id=task["id"],
                 title=new_title.strip(),
                 subject_id=subject["id"],
-                task_type=new_type,
+                task_type=task["task_type"],
                 deadline=str(new_deadline) if new_deadline else None,
                 daily_minutes=new_daily_minutes,
                 scheduled_days=new_scheduled_days,
@@ -1628,9 +1496,14 @@ def page_chat() -> None:
 
     st.title("Chat")
 
-    # initialise agent once per session
-    if "chat_agent" not in st.session_state:
-        st.session_state.chat_agent = StudyAgent(db=st.session_state.db)
+    # reinitialise agent if settings changed since last init
+    current_settings = load_settings()
+    if (
+        "chat_agent" not in st.session_state
+        or st.session_state.get("chat_agent_settings") != current_settings
+    ):
+        st.session_state.chat_agent          = StudyAgent(db=st.session_state.db)
+        st.session_state.chat_agent_settings = current_settings
 
     # initialise message display history once per session
     if "chat_messages" not in st.session_state:
@@ -1674,29 +1547,109 @@ def page_chat() -> None:
             {"role": "assistant", "content": reply}
         )
 
-# 
-# ROUTER
+def page_settings() -> None:
+    """
+    Settings page — configure the AI model and API key.
+    Reads current values from settings.json on load.
+    Writes back to settings.json on save.
+    """
+    st.title("Settings")
+
+    st.markdown("### AI Model")
+
+    current = load_settings()
+    provider_names = list(LLM_PROVIDERS.keys())
+    current_provider_index = provider_names.index(current["provider"]) \
+        if current["provider"] in provider_names else 0
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        selected_provider = st.selectbox(
+            "Provider",
+            provider_names,
+            index=current_provider_index,
+            key="settings_provider",
+        )
+
+    provider_info = LLM_PROVIDERS[selected_provider]
+
+    with col2:
+        model_options = provider_info["models"]
+        current_model_index = model_options.index(current["model"]) \
+            if current["model"] in model_options else 0
+        selected_model = st.selectbox(
+            "Model",
+            model_options,
+            index=current_model_index,
+            key="settings_model",
+        )
+
+    # if the saved model isn't in the dropdown list, pre-fill the custom field
+    saved_is_custom = current["model"] not in model_options
+    custom_model = st.text_input(
+        "Or type a custom model name",
+        value=current["model"] if saved_is_custom else "",
+        placeholder="e.g. gpt-4o-2024-11-20",
+        key="settings_custom_model",
+    )
+
+    if provider_info["key_label"]:
+        api_key = st.text_input(
+            provider_info["key_label"],
+            value=current["api_key"],
+            placeholder=provider_info["key_placeholder"],
+            type="password",
+            key="settings_api_key",
+        )
+    else:
+        st.info("Ollama runs locally — no API key needed. Make sure Ollama is running on your machine.")
+        api_key = ""
+
+    st.divider()
+
+    if st.button("💾 Save Settings", use_container_width=True, key="save_settings_btn"):
+        final_model = custom_model.strip() if custom_model.strip() else selected_model
+        save_settings(provider=selected_provider, model=final_model, api_key=api_key)
+        st.success(f"Saved — {selected_provider} / {final_model}")
+
+
 #
+# ROUTER
 def main() -> None:
     """
-    Main entry point.
-    Renders sidebar and routes to correct page.
+    Main entry point using the official st.navigation.
+    This fixes alignment and active-page highlighting automatically.
     """
-    render_sidebar()
+    st.markdown("""
+        <style>
+            /* Makes the navigation text bigger */
+            [data-testid="stSidebarNav"] span {
+                font-size: 20px !important; 
+                font-weight: 600 !important;
+            }
+            /* Makes the icons bigger to match */
+            [data-testid="stSidebarNav"] svg {
+                width: 24px !important;
+                height: 24px !important;
+            }
+        </style>
+    """, unsafe_allow_html=True)
+    # 1. Define the Page objects
+    # This connects your functions (like page_today) to the sidebar labels
+    today_pg    = st.Page(page_today,    title="Today",    icon=":material/today:")
+    schedule_pg = st.Page(page_schedule, title="Schedule", icon=":material/calendar_month:")
+    plan_pg     = st.Page(page_plan,     title="Plan",     icon=":material/edit_calendar:")
+    chat_pg     = st.Page(page_chat,     title="Chat",     icon=":material/forum:")
+    settings_pg = st.Page(page_settings, title="Settings", icon=":material/settings:")
+    #2. create the navigation 
+    pg = st.navigation([today_pg, schedule_pg, plan_pg, chat_pg, settings_pg])
 
-    page = st.session_state.get("page", "Today")
-
-    if page == "Today":
-        page_today()
-    elif page == "Schedule":
-        page_schedule()
-    elif page == "Plan":
-        page_plan()
-    elif page == "Chat":
-        page_chat()
-
-# 
-# ENTRY POINT
-# 
+    with st.sidebar:
+        st.markdown(f"## :material/school: {APP_NAME}")
+        st.divider()
+        
+    pg.run()
+ 
 if __name__ == "__main__":
     main()

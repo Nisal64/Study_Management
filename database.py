@@ -3,7 +3,7 @@
 # Handles ALL database operations for Study Planner.
 # Pattern:  Single class — DatabaseManager
 # Database: SQLite (study_planner.db)
-#
+
 # RULES:
 # - No SQL anywhere else in the project
 # - Always return dicts, never raw rows
