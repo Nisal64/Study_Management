@@ -14,7 +14,6 @@
 #   - SUPABASE_DB_URL in .env (see .env.example)
 
 import os
-from contextlib import closing
 from datetime import datetime
 
 import psycopg2
@@ -48,13 +47,16 @@ class DatabaseManager:
                 "Pass the Supabase auth user's uuid."
             )
         self.user_id = user_id
+        self._conn = None
 
     def _get_connection(self):
-        """Create and return a configured Postgres connection."""
-        return psycopg2.connect(
-            SUPABASE_DB_URL,
-            cursor_factory=RealDictCursor,
-        )
+        """Return the persistent connection, reconnecting only if needed."""
+        if self._conn is None or self._conn.closed:
+            self._conn = psycopg2.connect(
+                SUPABASE_DB_URL,
+                cursor_factory=RealDictCursor,
+            )
+        return self._conn
 
     def create_tables(self) -> None:
         """
@@ -62,7 +64,8 @@ class DatabaseManager:
         Safe to call every app start. Foreign keys are on by default.
         """
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
 
                 cursor.execute("""
@@ -157,7 +160,8 @@ class DatabaseManager:
 
     def get_subjects(self) -> list[dict]:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     "SELECT * FROM subjects WHERE user_id = %s ORDER BY name",
@@ -175,7 +179,8 @@ class DatabaseManager:
         short_code: str,
     ) -> bool:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -198,7 +203,8 @@ class DatabaseManager:
         short_code: str,
     ) -> bool:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -216,7 +222,8 @@ class DatabaseManager:
 
     def delete_subject(self, subject_id: int) -> bool:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     "DELETE FROM subjects WHERE id = %s AND user_id = %s",
@@ -232,7 +239,8 @@ class DatabaseManager:
 
     def get_tasks(self, subject_id: int = None) -> list[dict]:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 if subject_id is not None:
                     cursor.execute(
@@ -259,7 +267,8 @@ class DatabaseManager:
 
     def get_task_by_id(self, task_id: int) -> dict | None:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     "SELECT * FROM tasks WHERE id = %s AND user_id = %s",
@@ -282,7 +291,8 @@ class DatabaseManager:
         scheduled_time: str | None = None,
     ) -> bool:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -314,7 +324,8 @@ class DatabaseManager:
         scheduled_time: str | None = None,
     ) -> bool:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -341,7 +352,8 @@ class DatabaseManager:
         completed: bool,
     ) -> bool:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -360,7 +372,8 @@ class DatabaseManager:
 
     def delete_task(self, task_id: int) -> bool:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     "DELETE FROM tasks WHERE id = %s AND user_id = %s",
@@ -376,7 +389,8 @@ class DatabaseManager:
 
     def get_fixed_events(self) -> list[dict]:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -404,7 +418,8 @@ class DatabaseManager:
         subject_id: int | None = None,
     ) -> bool:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -438,7 +453,8 @@ class DatabaseManager:
         subject_id: int | None = None,
     ) -> bool:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -461,7 +477,8 @@ class DatabaseManager:
 
     def delete_fixed_event(self, event_id: int) -> bool:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     "DELETE FROM fixed_events WHERE id = %s AND user_id = %s",
@@ -477,7 +494,8 @@ class DatabaseManager:
 
     def get_sessions_by_date(self, date: str) -> list[dict]:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -513,7 +531,8 @@ class DatabaseManager:
         duration_mins: int,
     ) -> bool:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -531,7 +550,8 @@ class DatabaseManager:
 
     def delete_session(self, session_id: int) -> bool:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     "DELETE FROM scheduled_sessions WHERE id = %s AND user_id = %s",
@@ -556,7 +576,8 @@ class DatabaseManager:
         placeholder style changes.
         """
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
 
                 start_h, start_m = map(int, start_time.split(":"))
@@ -652,7 +673,8 @@ class DatabaseManager:
         Postgres has no lastrowid — use RETURNING id instead.
         """
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -676,7 +698,8 @@ class DatabaseManager:
         duration_seconds: int,
     ) -> bool:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -694,7 +717,8 @@ class DatabaseManager:
 
     def get_total_tracked(self, task_id: int) -> int:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 # alias needed — RealDictCursor rows are dicts not tuples
                 cursor.execute(
@@ -713,7 +737,8 @@ class DatabaseManager:
 
     def get_timer_sessions(self, task_id: int) -> list[dict]:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -736,7 +761,8 @@ class DatabaseManager:
         CURRENT_DATE - integer, which subtracts N days from a date.
         """
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -759,7 +785,8 @@ class DatabaseManager:
 
     def get_study_time_by_subject(self) -> list[dict]:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -784,7 +811,8 @@ class DatabaseManager:
 
     def get_task_completion_stats(self) -> dict:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -808,7 +836,8 @@ class DatabaseManager:
 
     def get_planned_vs_actual(self) -> list[dict]:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -843,7 +872,8 @@ class DatabaseManager:
         Both return 0=Sunday through 6=Saturday for DOW.
         """
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -866,7 +896,8 @@ class DatabaseManager:
 
     def get_today_study_time(self) -> int:
         try:
-            with closing(self._get_connection()) as conn:
+            conn = self._get_connection()
+            with conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
