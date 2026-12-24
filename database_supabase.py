@@ -13,9 +13,7 @@
 #   - psycopg2-binary installed
 #   - SUPABASE_DB_URL in .env (see .env.example)
 
-import logging
 import os
-import time
 from contextlib import closing
 from datetime import datetime
 
@@ -23,23 +21,9 @@ import psycopg2
 from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
 
-logger = logging.getLogger(__name__)
-logger.setLevel(logging.DEBUG)
-logger.addHandler(logging.StreamHandler())
-
 load_dotenv()
 
 SUPABASE_DB_URL = os.environ.get("SUPABASE_DB_URL")
-
-
-def _timed(func):
-    """Logs method name + total execution time."""
-    def wrapper(*args, **kwargs):
-        t0 = time.time()
-        result = func(*args, **kwargs)
-        logger.debug(f"DB CALL {func.__name__}: {time.time() - t0:.3f}s")
-        return result
-    return wrapper
 
 
 class DatabaseManager:
@@ -67,13 +51,10 @@ class DatabaseManager:
 
     def _get_connection(self):
         """Create and return a configured Postgres connection."""
-        t0 = time.time()
-        conn = psycopg2.connect(
+        return psycopg2.connect(
             SUPABASE_DB_URL,
             cursor_factory=RealDictCursor,
         )
-        logger.debug(f"DB CONNECT: {time.time() - t0:.3f}s")
-        return conn
 
     def create_tables(self) -> None:
         """
@@ -174,7 +155,6 @@ class DatabaseManager:
 
     # ── Subjects ────────────────────────────────────────────────
 
-    @_timed
     def get_subjects(self) -> list[dict]:
         try:
             with closing(self._get_connection()) as conn:
@@ -250,7 +230,6 @@ class DatabaseManager:
 
     # ── Tasks ───────────────────────────────────────────────────
 
-    @_timed
     def get_tasks(self, subject_id: int = None) -> list[dict]:
         try:
             with closing(self._get_connection()) as conn:
@@ -395,7 +374,6 @@ class DatabaseManager:
 
     # ── Fixed events ────────────────────────────────────────────
 
-    @_timed
     def get_fixed_events(self) -> list[dict]:
         try:
             with closing(self._get_connection()) as conn:
@@ -752,7 +730,6 @@ class DatabaseManager:
 
     # ── Dashboard queries ───────────────────────────────────────
 
-    @_timed
     def get_study_time_by_date(self, days: int = 30) -> list[dict]:
         """
         SQLite version used DATE('now', '-N days'). Postgres uses
@@ -780,7 +757,6 @@ class DatabaseManager:
             print(f"Error getting study time by date: {e}")
             return []
 
-    @_timed
     def get_study_time_by_subject(self) -> list[dict]:
         try:
             with closing(self._get_connection()) as conn:
@@ -806,7 +782,6 @@ class DatabaseManager:
             print(f"Error getting study time by subject: {e}")
             return []
 
-    @_timed
     def get_task_completion_stats(self) -> dict:
         try:
             with closing(self._get_connection()) as conn:
@@ -831,7 +806,6 @@ class DatabaseManager:
             print(f"Error getting task completion stats: {e}")
             return {"completed": 0, "pending": 0}
 
-    @_timed
     def get_planned_vs_actual(self) -> list[dict]:
         try:
             with closing(self._get_connection()) as conn:
@@ -862,7 +836,6 @@ class DatabaseManager:
             print(f"Error getting planned vs actual: {e}")
             return []
 
-    @_timed
     def get_study_patterns(self) -> list[dict]:
         """
         SQLite used strftime('%w', ...) and strftime('%H', ...).
@@ -891,7 +864,6 @@ class DatabaseManager:
             print(f"Error getting study patterns: {e}")
             return []
 
-    @_timed
     def get_today_study_time(self) -> int:
         try:
             with closing(self._get_connection()) as conn:
@@ -911,7 +883,6 @@ class DatabaseManager:
             print(f"Error getting today study time: {e}")
             return 0
 
-    @_timed
     def get_full_context(self) -> str:
         """
         Returns the entire database state as a JSON string.

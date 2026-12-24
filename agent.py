@@ -14,7 +14,6 @@ from logger import log_interaction
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
-logger.addHandler(logging.StreamHandler())
 
 
 # LLM RESPONSE SCHEMA
