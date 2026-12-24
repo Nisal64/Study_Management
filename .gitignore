@@ -1,7 +1,11 @@
 .venv/
 .env
+.env.*
+!.env.example
 __pycache__/
 *.pyc
 *.db
 agent_log.jsonl
 settings.json
+.vscode/
+.streamlit/secrets.toml
