@@ -502,6 +502,19 @@ def _render_deadline_panel(
 
 
 
+@st.cache_data(ttl=60)
+def _fetch_dashboard_data(_db, user_id: str) -> dict:
+    """Fetch all dashboard data in one cached call."""
+    return {
+        "daily_data":     _db.get_study_time_by_date(days=365),
+        "subject_data":   _db.get_study_time_by_subject(),
+        "task_stats":     _db.get_task_completion_stats(),
+        "planned_actual": _db.get_planned_vs_actual(),
+        "patterns_data":  _db.get_study_patterns(),
+        "today_seconds":  _db.get_today_study_time(),
+    }
+
+
 def page_dashboard() -> None:
     """
     Dashboard page — study analytics and progress tracking.
@@ -514,13 +527,14 @@ def page_dashboard() -> None:
     st.title("Dashboard")
     st.caption("Your study analytics and progress")
 
-    # ── Fetch all dashboard data ──
-    daily_data       = db.get_study_time_by_date(days=365)
-    subject_data     = db.get_study_time_by_subject()
-    task_stats       = db.get_task_completion_stats()
-    planned_actual   = db.get_planned_vs_actual()
-    patterns_data    = db.get_study_patterns()
-    today_seconds    = db.get_today_study_time()
+    # ── Fetch all dashboard data (cached for 60s) ──
+    data = _fetch_dashboard_data(db, db.user_id)
+    daily_data       = data["daily_data"]
+    subject_data     = data["subject_data"]
+    task_stats       = data["task_stats"]
+    planned_actual   = data["planned_actual"]
+    patterns_data    = data["patterns_data"]
+    today_seconds    = data["today_seconds"]
 
     total_seconds = sum(row["total_seconds"] for row in daily_data)
     streak = calculate_streak(daily_data)
@@ -545,7 +559,8 @@ def page_dashboard() -> None:
         label_visibility="collapsed",
     )
     range_days = {"Last 7 days": 7, "Last 30 days": 30, "All time": 365}[range_option]
-    filtered_daily = db.get_study_time_by_date(days=range_days)
+    cutoff = date.today() - timedelta(days=range_days)
+    filtered_daily = [r for r in daily_data if r["study_date"] >= cutoff]
 
     if filtered_daily:
         df_daily = pd.DataFrame(filtered_daily)
