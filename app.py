@@ -4,6 +4,9 @@
 # Main entry point.
 #only UI code.
 # Connects to database through DatabaseManager.
+import logging
+logging.basicConfig(level=logging.WARNING)
+
 import streamlit as st
 from datetime import date, datetime,timedelta
 from database_supabase import DatabaseManager
