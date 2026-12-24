@@ -48,13 +48,16 @@ class DatabaseManager:
                 "Pass the Supabase auth user's uuid."
             )
         self.user_id = user_id
+        self._conn = None
 
     def _get_connection(self):
-        """Create and return a configured Postgres connection."""
-        return psycopg2.connect(
-            SUPABASE_DB_URL,
-            cursor_factory=RealDictCursor,
-        )
+        """Return the existing connection, or create a new one if needed."""
+        if self._conn is None or self._conn.closed:
+            self._conn = psycopg2.connect(
+                SUPABASE_DB_URL,
+                cursor_factory=RealDictCursor,
+            )
+        return self._conn
 
     def create_tables(self) -> None:
         """
