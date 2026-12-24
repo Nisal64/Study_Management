@@ -82,22 +82,15 @@ if "user" not in st.session_state:
         },
     })
 
-    # Plain <a target="_top"> escapes Streamlit's component iframe and
-    # navigates the top-level window. No JavaScript — just HTML.
-    st.markdown(
-        f'''
-        <a href="{oauth.url}" target="_top"
-           style="display:inline-block;
-                  padding:0.6rem 1.2rem;
-                  background:#4285F4;
-                  color:white;
-                  text-decoration:none;
-                  border-radius:0.4rem;
-                  font-weight:600;">
-            Login with Google
-        </a>
-        ''',
-        unsafe_allow_html=True,
+    # st.link_button is Streamlit's native external-link button — it
+    # navigates the top-level window correctly even on Streamlit Cloud,
+    # where markdown-rendered <a target="_top"> sometimes gets its
+    # target attribute stripped by the HTML sanitizer.
+    st.link_button(
+        "Login with Google",
+        oauth.url,
+        use_container_width=False,
+        type="primary",
     )
     st.stop()
 
