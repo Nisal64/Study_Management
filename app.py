@@ -148,10 +148,7 @@ db = st.session_state.db
 def page_today() -> None:
     """
     Today page — shows today's tasks and timer.
-    Fetches all data from database on every load.
     """
-    import time
-
     st.title("Today")
     st.caption(format_date_full(today_str()))
 
@@ -180,9 +177,8 @@ def page_today() -> None:
         # so we can update it on stop
         st.session_state.timer_db_session_id = None
 
-    # ── active timer banner ──
-    if st.session_state.timer_task_id is not None:
-        _render_timer_banner(tasks=tasks)
+    # ── active timer banner (reruns itself, not the whole page) ──
+    _render_timer_banner(tasks=tasks)
 
     st.divider()
 
@@ -206,19 +202,18 @@ def page_today() -> None:
             subjects=subjects,
         )
 
-    # auto rerun every second while timer is active
-    if st.session_state.timer_task_id is not None:
-        time.sleep(1)
-        st.rerun()
-
+@st.fragment(run_every=1)
 def _render_timer_banner(tasks: list[dict]) -> None:
     """
     Renders the active timer banner at top of Today page.
-    Shows task name, elapsed time, and stop button.
-    Only shown when a timer is running.
+    Uses @st.fragment(run_every=1) so only this fragment reruns
+    every second — the rest of the page stays untouched.
     """
     import time
     from utils import format_seconds
+
+    if st.session_state.timer_task_id is None:
+        return
 
     active_task = next(
         (t for t in tasks
