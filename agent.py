@@ -215,9 +215,45 @@ class StudyAgent:
 
         if not validation["valid"]:
             if self.debug:
-                print(f"\n[DEBUG] Missing slots: {validation['missing']} — waiting for user input")
-            log_interaction(user_message, result.intent, result.slots, result.response, validation=validation)
-            return result.response
+                print(f"\n[DEBUG] Missing slots: {validation['missing']} — sending back to LLM")
+
+            # feed validation result back so the LLM asks for the right slots
+            validation_feedback = (
+                f"Validation failed for intent '{result.intent}'. "
+                f"Missing required slots: {validation['missing']}. "
+                f"Please ask the user to provide these missing fields in a friendly way."
+            )
+            self.conversation_history.append({
+                "role": "user",
+                "content": validation_feedback,
+            })
+
+            # rebuild messages with the validation feedback included
+            messages = [SystemMessage(content=self.system_prompt)]
+            db_context = self.db.get_full_context()
+            messages.append(SystemMessage(content=f"Current database state:\n{db_context}"))
+            for msg in self.conversation_history:
+                if msg["role"] == "user":
+                    messages.append(HumanMessage(content=msg["content"]))
+                elif msg["role"] == "assistant":
+                    messages.append(AIMessage(content=msg["content"]))
+
+            retry_result = self.llm.invoke(messages)
+
+            if self.debug:
+                print(f"[DEBUG] Retry LLM output:")
+                print(f"  intent:   {retry_result.intent}")
+                print(f"  slots:    {retry_result.slots}")
+                print(f"  response: {retry_result.response}")
+
+            # swap the feedback message with the LLM's corrected response in history
+            self.conversation_history[-1] = {
+                "role": "assistant",
+                "content": retry_result.response,
+            }
+
+            log_interaction(user_message, result.intent, result.slots, retry_result.response, validation=validation)
+            return retry_result.response
 
         exec_result = execute_tool(self.db, result.intent, validation["filled"])
         if self.debug:
